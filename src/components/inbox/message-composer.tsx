@@ -22,6 +22,7 @@ import {
   Plus,
   MessageSquareDashed,
   Zap,
+  PenLine,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GatedButton } from "@/components/ui/gated-button";
@@ -39,6 +40,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useCan } from "@/hooks/use-can";
+import { useReplySignature } from "@/hooks/use-reply-signature";
+import { signReply } from "@/lib/inbox/reply-signature";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import {
@@ -47,7 +50,8 @@ import {
   MEDIA_MAX_BYTES_BY_KIND,
 } from "@/lib/storage/upload-media";
 import { ReplyQuote } from "./reply-quote";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { signatureStrings } from "./signature-strings";
 import {
   InteractiveBuilder,
   blankButtonsPayload,
@@ -64,6 +68,9 @@ export const CHAT_MEDIA_BUCKET = "chat-media" as const;
 
 /** Meta caps media captions at 1024 chars. Enforced here and in the send route. */
 export const MEDIA_CAPTION_MAX = 1024;
+
+/** Meta caps a text message body at 4096 chars. */
+const TEXT_BODY_MAX = 4096;
 
 /** Hard cap on a single voice recording so it can't blow the upload/
  *  transcode limits — auto-stops the recorder when reached. */
@@ -143,6 +150,7 @@ export function MessageComposer({
 }: MessageComposerProps) {
   const t = useTranslations("Inbox.composer");
   const tGate = useTranslations("GatedButton");
+  const tSignature = signatureStrings(useLocale());
 
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -204,6 +212,17 @@ export function MessageComposer({
   // every capability — so the disabled branch is a no-op there.
   const canSend = useCan("send-messages");
   const readOnly = !canSend;
+
+  const {
+    enabled: signatureOn,
+    saving: signatureSaving,
+    toggle: toggleSignature,
+    signature,
+  } = useReplySignature();
+
+  const handleToggleSignature = useCallback(async () => {
+    if (!(await toggleSignature())) toast.error(tSignature.saveFailed);
+  }, [toggleSignature, tSignature]);
   // Media (like free-form text) is only allowed inside the 24h window.
   const inputsDisabled = readOnly || sessionExpired;
 
@@ -241,7 +260,10 @@ export function MessageComposer({
 
     setSending(true);
     try {
-      onSend(trimmed, replyTo?.id);
+      onSend(
+        signatureOn ? signReply(trimmed, signature, TEXT_BODY_MAX) : trimmed,
+        replyTo?.id,
+      );
       setText("");
       if (textareaRef.current) {
         textareaRef.current.style.height = "auto";
@@ -249,7 +271,7 @@ export function MessageComposer({
     } finally {
       setSending(false);
     }
-  }, [text, sending, sessionExpired, onSend, replyTo?.id]);
+  }, [text, sending, sessionExpired, onSend, replyTo?.id, signatureOn, signature]);
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -524,21 +546,27 @@ export function MessageComposer({
 
   const sendDraft = useCallback(() => {
     if (!draft || busy) return;
+    const caption = draft.caption.trim();
     onSendMedia({
       kind: draft.kind,
       mediaUrl: draft.mediaUrl,
       path: draft.path,
       // Audio takes no caption (Meta rejects it). Everything else: the
-      // trimmed caption, or undefined when blank.
+      // trimmed caption, or undefined when blank. Only a typed caption is
+      // signed.
       caption:
-        draft.kind === "audio" ? undefined : draft.caption.trim() || undefined,
+        draft.kind === "audio" || !caption
+          ? undefined
+          : signatureOn
+            ? signReply(caption, signature, MEDIA_CAPTION_MAX)
+            : caption,
       filename: draft.kind === "document" ? draft.filename : undefined,
       replyToId: replyTo?.id,
     });
     // The object is now owned by the sent message — clear without GC.
     setDraft(null);
     onClearReply?.();
-  }, [draft, busy, onSendMedia, replyTo?.id, onClearReply]);
+  }, [draft, busy, onSendMedia, replyTo?.id, onClearReply, signatureOn, signature]);
 
   // Discard GCs the staged object — it was uploaded but never sent.
   const discardDraft = useCallback(() => {
@@ -746,6 +774,29 @@ export function MessageComposer({
               <Sparkles className="h-4 w-4" />
             )}
           </GatedButton>
+
+          <GatedButton
+            variant="ghost"
+            size="sm"
+            canAct={!readOnly}
+            gateReason={tGate("reasons.sendMessages")}
+            disabled={signatureSaving}
+            aria-pressed={signatureOn}
+            title={
+              readOnly
+                ? undefined
+                : signatureOn
+                  ? tSignature.turnOff
+                  : tSignature.turnOn
+            }
+            className={cn(
+              "h-9 w-9 shrink-0 p-0 text-muted-foreground hover:text-foreground",
+              signatureOn && "bg-primary/10 text-primary hover:text-primary",
+            )}
+            onClick={handleToggleSignature}
+          >
+            <PenLine className="h-4 w-4" />
+          </GatedButton>
           </div>
 
           <textarea
@@ -791,6 +842,11 @@ export function MessageComposer({
       {!draft && !recording && (
         <p className="mt-1 pl-1 text-[10px] text-muted-foreground sm:pl-[5.5rem]">
           {t("draftHint")}
+          {signatureOn && !readOnly && (
+            <span className="block text-primary">
+              {tSignature.active} {signature}
+            </span>
+          )}
         </p>
       )}
 
