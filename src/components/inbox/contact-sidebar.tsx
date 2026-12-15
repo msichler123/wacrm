@@ -45,7 +45,8 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
   const dateLocale = getDateLocale(useLocale());
   const tThread = useTranslations("Inbox.messageThread");
 
-  const { accountId, accountRole } = useAuth();
+  const { accountId, accountRole, profile } = useAuth();
+  const authorName = profile?.full_name?.trim() || null;
   const canManageContactTags = accountRole ? canSendMessages(accountRole) : false;
   const [copied, setCopied] = useState(false);
   const [deals, setDeals] = useState<Deal[]>([]);
@@ -150,6 +151,7 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
         account_id: accountId,
         user_id: user?.id,
         note_text: newNote.trim(),
+        author_name: authorName,
       })
       .select()
       .single();
@@ -159,7 +161,7 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
       setNewNote("");
     }
     setAddingNote(false);
-  }, [contact, newNote, accountId]);
+  }, [contact, newNote, accountId, authorName]);
 
   if (!contact) {
     return (
@@ -390,6 +392,7 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
                       {note.note_text}
                     </p>
                     <p className="mt-1 text-[10px] text-muted-foreground">
+                      {note.author_name && `${note.author_name} · `}
                       {format(new Date(note.created_at), "PP HH:mm", { locale: dateLocale })}
                     </p>
                   </div>
