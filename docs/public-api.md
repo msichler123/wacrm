@@ -48,7 +48,7 @@ it. Grant the minimum.
 | `contacts:read`      | List and read contacts                   |
 | `contacts:write`     | Create and update contacts               |
 | `conversations:read` | List and read conversations              |
-| `conversations:write` | Assign conversations, change their status, list members |
+| `conversations:write` | Assign conversations, change their status, mark them read, list members |
 | `notes:read`         | Read contact notes                       |
 | `notes:write`        | Create and delete contact notes          |
 | `broadcasts:send`    | Launch broadcast campaigns               |
@@ -190,7 +190,14 @@ example because they sit in a private network.
 | ----------------------------------- | ----- | ---------------------- |
 | `image/jpeg`, `image/png`           | 5 MB  | `image`                |
 | `video/mp4`, `video/3gpp`           | 16 MB | `video`                |
-| `application/pdf`                   | 16 MB | `document`             |
+| `application/pdf`                   | 100 MB | `document`            |
+
+Upload one file per request. To send several, upload each and send one
+message per file.
+
+PDFs over 16 MB need `supabase/migrations/071_read_receipts_and_document_size.sql`
+and are also capped by your Supabase project's upload limit (50 MB on the Free
+plan).
 
 **Small files:** send `multipart/form-data` with a `file` part.
 
@@ -330,6 +337,20 @@ Send either field or both:
 - `status`: `open`, `pending` or `closed`.
 
 Returns the updated conversation.
+
+### `POST /api/v1/conversations/{id}/read`
+
+Mark a conversation as read. Scope: `conversations:write`. No request body.
+Resets `unread_count` to 0 and reports the customer's latest message as read to
+Meta, so the customer sees blue ticks. Call it when someone opens the chat.
+
+```json
+{ "data": { "id": "…", "unread_count": 0, "read_receipt": "sent" } }
+```
+
+`read_receipt` is `sent`, `disabled` (switched off under **Settings → Inbox**),
+`no_message` (the customer never wrote) or `failed` (Meta refused it; the
+conversation still counts as read in wacrm).
 
 ### `GET /api/v1/members`
 

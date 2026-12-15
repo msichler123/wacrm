@@ -23,6 +23,15 @@ const KIND_BY_MIME: Record<string, ApiMediaKind> = {
   'application/pdf': 'document',
 };
 
+/** Meta's caps. Documents need the bucket limit from migration 071. */
+const MAX_BYTES_BY_KIND: Record<ApiMediaKind, number> = {
+  image: MEDIA_MAX_BYTES_BY_KIND.image,
+  video: MEDIA_MAX_BYTES_BY_KIND.video,
+  document: 100 * 1024 * 1024,
+};
+
+export const API_MEDIA_MAX_BYTES = Math.max(...Object.values(MAX_BYTES_BY_KIND));
+
 export type MediaCheck =
   | {
       ok: true;
@@ -59,7 +68,7 @@ export function checkMediaUpload(
       status: 400,
     };
   }
-  const maxBytes = MEDIA_MAX_BYTES_BY_KIND[kind];
+  const maxBytes = MAX_BYTES_BY_KIND[kind];
   if (input.size > maxBytes) {
     return {
       ok: false,
@@ -73,11 +82,14 @@ export function checkMediaUpload(
   const ext = extensionForMime(contentType);
   const filename = sanitizeFilename(input.filename) || `${kind}.${ext}`;
   const stem = filename.replace(/\.[^.]+$/, '');
+  // Several files uploaded at once can share a name and a millisecond
+  // (phones name every photo "image.jpg"), so add a random part.
+  const unique = crypto.randomUUID().slice(0, 8);
   return {
     ok: true,
     kind,
     contentType,
     filename,
-    path: buildMediaPath(accountId, `${stem}.${ext}`),
+    path: buildMediaPath(accountId, `${unique}-${stem}.${ext}`),
   };
 }

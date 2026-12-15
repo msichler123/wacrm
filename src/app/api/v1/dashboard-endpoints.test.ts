@@ -78,6 +78,7 @@ vi.mock('@/lib/auth/api-context', async () => {
 import { GET as listNotes, POST as createNote } from './contacts/[id]/notes/route';
 import { DELETE as deleteNote } from './contacts/[id]/notes/[noteId]/route';
 import { PATCH as patchConversation } from './conversations/[id]/route';
+import { POST as markRead } from './conversations/[id]/read/route';
 import { GET as listMembers } from './members/route';
 import { POST as uploadMedia } from './media/route';
 
@@ -110,6 +111,7 @@ describe('scopes', () => {
     ['notes:write', () => createNote(json('POST', {}), at({ id: CONTACT }))],
     ['notes:write', () => deleteNote(json('DELETE'), at({ id: CONTACT, noteId: NOTE }))],
     ['conversations:write', () => patchConversation(json('PATCH', {}), at({ id: CONVERSATION }))],
+    ['conversations:write', () => markRead(json('POST'), at({ id: CONVERSATION }))],
     ['conversations:write', () => listMembers(json('GET'))],
     ['messages:send', () => uploadMedia(json('POST', {}))],
   ])('needs %s', async (scope, call) => {
@@ -276,6 +278,32 @@ describe('PATCH conversations/{id}', () => {
   });
 });
 
+describe('POST conversations/{id}/read', () => {
+  const read = (id: string) => markRead(json('POST'), at({ id }));
+
+  it('resets the counter even when no receipt can be sent', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    respond((q) => (q.table === 'conversations' ? { id: CONVERSATION } : null));
+    const res = await read(CONVERSATION);
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toEqual({
+      id: CONVERSATION,
+      unread_count: 0,
+      read_receipt: 'failed',
+    });
+    expect(queries()[0]).toMatchObject({
+      op: 'update',
+      payload: { unread_count: 0 },
+      eq: { id: CONVERSATION, account_id: ACCOUNT },
+    });
+  });
+
+  it('404s for unknown and malformed ids', async () => {
+    expect((await read(CONVERSATION)).status).toBe(404);
+    expect((await read('x')).status).toBe(404);
+  });
+});
+
 describe('GET members', () => {
   it('returns id, name and email of the account only', async () => {
     respond(() => [{ user_id: MEMBER, full_name: 'Andi', email: 'andi@x.test' }]);
@@ -296,7 +324,7 @@ describe('POST media', () => {
     );
   };
   const MEDIA_URL = new RegExp(
-    `^/api/media/chat-media/account-${ACCOUNT}/\\d+-Rechnung_M_ller\\.pdf$`
+    `^/api/media/chat-media/account-${ACCOUNT}/\\d+-[0-9a-f]{8}-Rechnung_M_ller\\.pdf$`
   );
 
   it('stores a multipart file and returns a sendable URL', async () => {
@@ -319,6 +347,14 @@ describe('POST media', () => {
     expect(options).toMatchObject({ contentType: 'application/pdf', upsert: false });
   });
 
+  it('keeps files with the same name apart', async () => {
+    const photo = () => multipart(new File(['x'], 'image.jpg', { type: 'image/jpeg' }));
+    const urls = await Promise.all(
+      [photo(), photo(), photo()].map(async (r) => (await (await r).json()).data.media_url)
+    );
+    expect(new Set(urls).size).toBe(3);
+  });
+
   it('takes the extension from the type, not the file name', async () => {
     const res = await multipart(new File(['x'], 'foto.html', { type: 'image/jpeg' }));
     expect((await res.json()).data.media_url).toMatch(/-foto\.jpg$/);
@@ -329,7 +365,7 @@ describe('POST media', () => {
       json('POST', {
         filename: 'Rechnung Müller.pdf',
         content_type: 'application/pdf',
-        size: 12 * 1024 * 1024,
+        size: 100 * 1024 * 1024,
       })
     );
     const { data } = await res.json();
@@ -350,6 +386,7 @@ describe('POST media', () => {
     ['constructor', 10, 415],
     ['image/png', 6 * 1024 * 1024, 413],
     ['video/mp4', 17 * 1024 * 1024, 413],
+    ['application/pdf', 101 * 1024 * 1024, 413],
     ['video/mp4', 0, 400],
   ])('rejects %s with %i bytes', async (content_type, size, status) => {
     const res = await uploadMedia(json('POST', { filename: 'f', content_type, size }));
@@ -369,7 +406,7 @@ describe('POST media', () => {
         method: 'POST',
         headers: {
           'Content-Type': 'multipart/form-data; boundary=x',
-          'Content-Length': String(40 * 1024 * 1024),
+          'Content-Length': String(101 * 1024 * 1024),
         },
         body: 'x',
       })

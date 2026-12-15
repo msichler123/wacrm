@@ -6,7 +6,8 @@
 // network can't offer. This puts the file into the private `chat-media`
 // bucket and returns the `/api/media/…` URL that `media_url` accepts.
 //
-// Two request forms:
+// One file per request; callers sending several files upload them one
+// after another. Two request forms:
 //
 //   multipart/form-data with a `file` part
 //     → 201 { data: { media_url, type, filename, content_type, size } }
@@ -20,9 +21,12 @@
 
 import { requireApiKey } from '@/lib/auth/api-context';
 import { ok, fail, toApiErrorResponse } from '@/lib/api/v1/respond';
-import { API_MEDIA_BUCKET, checkMediaUpload } from '@/lib/api/v1/media';
+import {
+  API_MEDIA_BUCKET,
+  API_MEDIA_MAX_BYTES,
+  checkMediaUpload,
+} from '@/lib/api/v1/media';
 import { mediaProxyUrl } from '@/lib/storage/media-ref';
-import { MEDIA_MAX_BYTES } from '@/lib/storage/upload-media';
 
 /** Room for multipart boundaries and part headers around the file. */
 const MULTIPART_OVERHEAD_BYTES = 64 * 1024;
@@ -88,8 +92,8 @@ export async function POST(request: Request) {
 
     // Refuse an oversized body before buffering it.
     const declared = Number(request.headers.get('content-length'));
-    if (declared > MEDIA_MAX_BYTES + MULTIPART_OVERHEAD_BYTES) {
-      return fail('payload_too_large', 'The file may be at most 16 MB', 413);
+    if (declared > API_MEDIA_MAX_BYTES + MULTIPART_OVERHEAD_BYTES) {
+      return fail('payload_too_large', 'The file may be at most 100 MB', 413);
     }
 
     const form = await request.formData().catch(() => null);

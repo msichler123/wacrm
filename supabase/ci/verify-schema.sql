@@ -246,6 +246,12 @@ BEGIN
   ) <> 2 THEN
     RAISE EXCEPTION 'note author / message signature columns are missing — migration 070 did not apply';
   END IF;
+  IF NOT has_column_privilege('authenticated', 'public.whatsapp_config', 'send_read_receipts', 'UPDATE') THEN
+    RAISE EXCEPTION 'authenticated cannot update whatsapp_config.send_read_receipts — migration 071 grants are wrong';
+  END IF;
+  IF (SELECT file_size_limit FROM storage.buckets WHERE id = 'chat-media') IS DISTINCT FROM 104857600 THEN
+    RAISE EXCEPTION 'the chat-media bucket limit is not 100 MB — migration 071 did not apply';
+  END IF;
 
   RAISE NOTICE 'schema verification passed';
 END
