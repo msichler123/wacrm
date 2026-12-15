@@ -17,6 +17,7 @@ import { QuickRepliesManager } from '@/components/settings/quick-replies-manager
 import { FieldsAndTagsPanel } from '@/components/settings/fields-and-tags-panel';
 import { DealsSettings } from '@/components/settings/deals-settings';
 import { InboxSettings } from '@/components/settings/inbox-settings';
+import { ReadReceiptsCard } from '@/components/settings/read-receipts-card';
 import { MembersTab } from '@/components/settings/members-tab';
 import { ApiKeysSettings } from '@/components/settings/api-keys-settings';
 import {
@@ -79,7 +80,12 @@ function SettingsPageInner() {
     templates: <TemplateManager />,
     'quick-replies': <QuickRepliesManager />,
     fields: <FieldsAndTagsPanel />,
-    inbox: <InboxSettings />,
+    inbox: (
+      <>
+        <InboxSettings />
+        <ReadReceiptsCard className="mt-6 max-w-2xl" />
+      </>
+    ),
     deals: <DealsSettings />,
     members: <MembersTab />,
     api: <ApiKeysSettings />,

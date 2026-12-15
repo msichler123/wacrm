@@ -8,6 +8,13 @@
 // ============================================================
 
 const en = {
+  ReadReceipts: {
+    title: 'Read receipts',
+    description:
+      'Customers see blue ticks once someone opens their chat here or in the connected dashboard. Applies to the whole account.',
+    toggleLabel: 'Show customers that messages were read',
+    saveFailed: "Couldn't save the read receipt setting",
+  },
   MessageSignature: {
     title: 'Message signature',
     description:
@@ -27,6 +34,13 @@ type ForkMessages = typeof en;
 const FORK_MESSAGES = {
   en,
   de: {
+    ReadReceipts: {
+      title: 'Lesebestätigungen',
+      description:
+        'Kunden sehen blaue Haken, sobald jemand ihren Chat hier oder im angebundenen Dashboard öffnet. Gilt für das ganze Konto.',
+      toggleLabel: 'Kunden zeigen, dass Nachrichten gelesen wurden',
+      saveFailed: 'Die Einstellung für Lesebestätigungen konnte nicht gespeichert werden',
+    },
     MessageSignature: {
       title: 'Signatur',
       description:
@@ -40,6 +54,13 @@ const FORK_MESSAGES = {
     },
   },
   es: {
+    ReadReceipts: {
+      title: 'Confirmaciones de lectura',
+      description:
+        'Los clientes ven las marcas azules cuando alguien abre su chat aquí o en el panel conectado. Se aplica a toda la cuenta.',
+      toggleLabel: 'Mostrar a los clientes que se leyeron sus mensajes',
+      saveFailed: 'No se pudo guardar la configuración de las confirmaciones de lectura',
+    },
     MessageSignature: {
       title: 'Firma de mensajes',
       description:
@@ -53,6 +74,13 @@ const FORK_MESSAGES = {
     },
   },
   pt: {
+    ReadReceipts: {
+      title: 'Confirmações de leitura',
+      description:
+        'Os clientes veem os tiques azuis quando alguém abre a conversa aqui ou no painel conectado. Vale para toda a conta.',
+      toggleLabel: 'Mostrar aos clientes que as mensagens foram lidas',
+      saveFailed: 'Não foi possível salvar a configuração das confirmações de leitura',
+    },
     MessageSignature: {
       title: 'Assinatura de mensagens',
       description:
@@ -67,6 +95,13 @@ const FORK_MESSAGES = {
     },
   },
   ko: {
+    ReadReceipts: {
+      title: '읽음 확인',
+      description:
+        '여기 또는 연결된 대시보드에서 채팅을 열면 고객에게 파란색 체크 표시가 보입니다. 계정 전체에 적용됩니다.',
+      toggleLabel: '고객에게 메시지를 읽었음을 표시',
+      saveFailed: '읽음 확인 설정을 저장하지 못했습니다',
+    },
     MessageSignature: {
       title: '메시지 서명',
       description:
