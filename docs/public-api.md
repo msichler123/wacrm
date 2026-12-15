@@ -48,6 +48,9 @@ it. Grant the minimum.
 | `contacts:read`      | List and read contacts                   |
 | `contacts:write`     | Create and update contacts               |
 | `conversations:read` | List and read conversations              |
+| `conversations:write` | Assign conversations, change their status, list members |
+| `notes:read`         | Read contact notes                       |
+| `notes:write`        | Create and delete contact notes          |
 | `broadcasts:send`    | Launch broadcast campaigns               |
 | `webhooks:manage`    | Register and manage outbound webhooks    |
 
@@ -177,6 +180,58 @@ Domain error codes beyond the table above: `whatsapp_not_configured`
 (400), `meta_error` (502 — the request reached Meta and it rejected the
 send), `template_malformed` (500).
 
+### `POST /api/v1/media`
+
+Store a file and get a URL for `media_url` in `POST /api/v1/messages`.
+Scope: `messages:send`. Use it when Meta can't reach your files, for
+example because they sit in a private network.
+
+| Type                                | Limit | `type` for the message |
+| ----------------------------------- | ----- | ---------------------- |
+| `image/jpeg`, `image/png`           | 5 MB  | `image`                |
+| `video/mp4`, `video/3gpp`           | 16 MB | `video`                |
+| `application/pdf`                   | 16 MB | `document`             |
+
+**Small files:** send `multipart/form-data` with a `file` part.
+
+```bash
+curl -X POST https://your-crm.example.com/api/v1/media \
+  -H "Authorization: Bearer wacrm_live_xxx" \
+  -F "file=@rechnung.pdf;type=application/pdf"
+```
+
+```json
+{
+  "data": {
+    "media_url": "/api/media/chat-media/account-…/1700000000000-rechnung.pdf",
+    "type": "document",
+    "filename": "rechnung.pdf",
+    "content_type": "application/pdf",
+    "size": 48213
+  }
+}
+```
+
+**Files over about 4 MB on Vercel:** Vercel rejects request bodies above
+4.5 MB before the app sees them. Send the file's details as JSON instead
+(`{ "filename": "clip.mp4", "content_type": "video/mp4", "size": 9437184 }`).
+The response has the same fields plus `upload`:
+
+```json
+"upload": {
+  "method": "PUT",
+  "url": "https://….supabase.co/storage/v1/object/upload/sign/…",
+  "headers": { "Content-Type": "video/mp4" },
+  "expires_in": 7200
+}
+```
+
+`PUT` the raw bytes to `upload.url` with those headers and without your API
+key, then send the message. This works for files of any allowed size, so a
+client can use it for everything.
+
+Errors: `unsupported_media_type` (415), `payload_too_large` (413).
+
 ### `GET /api/v1/contacts`
 
 List contacts, newest first. Scope: `contacts:read`. Paginated (see
@@ -232,6 +287,27 @@ Read or update one contact. Scopes: `contacts:read` / `contacts:write`.
 pass `tags` (an array of tag names) to replace the contact's tags. A
 contact in another account returns `404`.
 
+### `GET` / `POST /api/v1/contacts/{id}/notes`
+
+List a contact's notes, newest first and paginated (scope `notes:read`), or
+add one (scope `notes:write`). **Migration required:**
+`supabase/migrations/070_note_author_and_message_signature.sql`.
+
+`POST` takes `{ "text": "…", "author_name": "Andi" }`. Both are required: an
+API key has no user, so the author is free text (up to 120 characters; the
+text up to 5000). Response (201), and each row of the list:
+
+```json
+{ "id": "…", "contact_id": "…", "text": "…", "author_name": "Andi", "created_at": "…" }
+```
+
+For notes written in wacrm itself, `author_name` is the member's name.
+
+### `DELETE /api/v1/contacts/{id}/notes/{noteId}`
+
+Delete a note. Scope: `notes:write`. Returns `{ "id": "…", "deleted": true }`.
+This also deletes notes that were written in wacrm.
+
 ### `GET /api/v1/conversations`
 
 List conversations, newest first. Scope: `conversations:read`.
@@ -242,6 +318,23 @@ and `?contact_id=`. Each conversation embeds its contact + tags.
 
 Read one conversation. Scope: `conversations:read`. `404` if it belongs
 to another account.
+
+### `PATCH /api/v1/conversations/{id}`
+
+Assign a conversation or change its status. Scope: `conversations:write`.
+Send either field or both:
+
+- `assigned_agent_id`: a member `id` from `GET /api/v1/members`, or `null` to
+  unassign. Anyone else is rejected with `400`. The new assignee gets the
+  usual in-app notification.
+- `status`: `open`, `pending` or `closed`.
+
+Returns the updated conversation.
+
+### `GET /api/v1/members`
+
+List the account's members as `{ "id", "name", "email" }`, not paginated.
+Scope: `conversations:write`.
 
 ### `GET /api/v1/conversations/{id}/messages`
 

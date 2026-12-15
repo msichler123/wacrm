@@ -236,6 +236,16 @@ BEGIN
   ) <> 4 THEN
     RAISE EXCEPTION 'normalize_storage_media_urls triggers are missing — migration 069 did not apply';
   END IF;
+  IF (
+    SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND (table_name, column_name) IN (
+        ('contact_notes', 'author_name'),
+        ('profiles', 'message_signature_enabled')
+      )
+  ) <> 2 THEN
+    RAISE EXCEPTION 'note author / message signature columns are missing — migration 070 did not apply';
+  END IF;
 
   RAISE NOTICE 'schema verification passed';
 END
