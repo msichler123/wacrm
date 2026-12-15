@@ -19,6 +19,9 @@ export const API_SCOPES = [
   'contacts:read',
   'contacts:write',
   'conversations:read',
+  'conversations:write',
+  'notes:read',
+  'notes:write',
   'broadcasts:send',
   'webhooks:manage',
 ] as const;
@@ -32,6 +35,10 @@ export const SCOPE_DESCRIPTIONS: Record<ApiScope, string> = {
   'contacts:read': 'List and read contacts',
   'contacts:write': 'Create and update contacts',
   'conversations:read': 'List and read conversations',
+  'conversations:write':
+    'Assign conversations, change their status, and list team members',
+  'notes:read': 'Read contact notes',
+  'notes:write': 'Create and delete contact notes',
   'broadcasts:send': 'Launch broadcast campaigns',
   'webhooks:manage': 'Register and manage outbound event webhooks',
 };
