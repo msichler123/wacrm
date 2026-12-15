@@ -1,9 +1,12 @@
 // ============================================================
-// GET /api/v1/conversations/{id} — read one conversation
-// (scope: conversations:read). Account-scoped: a foreign id → 404.
+// GET   /api/v1/conversations/{id} — read one conversation
+//       (scope: conversations:read)
+// PATCH /api/v1/conversations/{id} — assign it and/or set its status
+//       (scope: conversations:write)
+// Account-scoped: a foreign id → 404.
 // ============================================================
 
-import { requireApiKey } from '@/lib/auth/api-context';
+import { requireApiKey, type ApiKeyContext } from '@/lib/auth/api-context';
 import { ok, fail, toApiErrorResponse } from '@/lib/api/v1/respond';
 import { isUuid } from '@/lib/api/v1/pagination';
 import {
@@ -11,31 +14,118 @@ import {
   normalizeConversation,
 } from '@/lib/inbox/conversations';
 import { serializeConversation } from '@/lib/api/v1/conversations';
-import type { Conversation } from '@/types';
+import type { Conversation, ConversationStatus } from '@/types';
 
-export async function GET(
-  request: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
+type Params = { params: Promise<{ id: string }> };
+
+const STATUSES: readonly ConversationStatus[] = ['open', 'pending', 'closed'];
+
+async function readConversation(ctx: ApiKeyContext, id: string) {
+  const { data, error } = await ctx.supabase
+    .from('conversations')
+    .select(CONVERSATION_SELECT)
+    .eq('id', id)
+    .eq('account_id', ctx.accountId)
+    .maybeSingle();
+
+  if (error) {
+    console.error('[api/v1/conversations] read error:', error);
+    return fail('internal', 'Failed to read conversation', 500);
+  }
+  if (!data) return fail('not_found', 'Conversation not found', 404);
+  return ok(serializeConversation(normalizeConversation(data as Conversation)));
+}
+
+export async function GET(request: Request, { params }: Params) {
   try {
     const ctx = await requireApiKey(request, 'conversations:read');
     const { id } = await params;
     if (!isUuid(id)) return fail('not_found', 'Conversation not found', 404);
+    return await readConversation(ctx, id);
+  } catch (err) {
+    return toApiErrorResponse(err);
+  }
+}
 
-    const { data, error } = await ctx.supabase
-      .from('conversations')
-      .select(CONVERSATION_SELECT)
-      .eq('id', id)
-      .eq('account_id', ctx.accountId)
-      .maybeSingle();
+export async function PATCH(request: Request, { params }: Params) {
+  try {
+    const ctx = await requireApiKey(request, 'conversations:write');
+    const { id } = await params;
+    if (!isUuid(id)) return fail('not_found', 'Conversation not found', 404);
 
-    if (error) {
-      console.error('[api/v1/conversations] read error:', error);
-      return fail('internal', 'Failed to read conversation', 500);
+    const body = (await request.json().catch(() => null)) as Record<
+      string,
+      unknown
+    > | null;
+    if (!body || typeof body !== 'object') {
+      return fail('bad_request', 'Request body must be a JSON object', 400);
     }
-    if (!data) return fail('not_found', 'Conversation not found', 404);
 
-    return ok(serializeConversation(normalizeConversation(data as Conversation)));
+    const updates: Record<string, unknown> = {};
+
+    if ('status' in body) {
+      if (!STATUSES.includes(body.status as ConversationStatus)) {
+        return fail(
+          'bad_request',
+          `'status' must be one of: ${STATUSES.join(', ')}`,
+          400
+        );
+      }
+      updates.status = body.status;
+    }
+
+    if ('assigned_agent_id' in body) {
+      const agentId = body.assigned_agent_id;
+      if (agentId !== null) {
+        if (typeof agentId !== 'string' || !isUuid(agentId)) {
+          return fail(
+            'bad_request',
+            "'assigned_agent_id' must be a member id or null",
+            400
+          );
+        }
+        // The DB trigger silently drops a non-member assignee; say so here.
+        const { data: member, error } = await ctx.supabase
+          .from('profiles')
+          .select('user_id')
+          .eq('user_id', agentId)
+          .eq('account_id', ctx.accountId)
+          .maybeSingle();
+        if (error) {
+          console.error('[api/v1/conversations] member lookup error:', error);
+          return fail('internal', 'Failed to update conversation', 500);
+        }
+        if (!member) {
+          return fail(
+            'bad_request',
+            "'assigned_agent_id' is not a member of this account",
+            400
+          );
+        }
+      }
+      updates.assigned_agent_id = agentId;
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return fail(
+        'bad_request',
+        "Send 'status' and/or 'assigned_agent_id'",
+        400
+      );
+    }
+
+    const { error } = await ctx.supabase
+      .from('conversations')
+      .update(updates)
+      .eq('id', id)
+      .eq('account_id', ctx.accountId);
+    if (error) {
+      console.error('[api/v1/conversations] update error:', error);
+      return fail('internal', 'Failed to update conversation', 500);
+    }
+
+    // Re-read: a foreign or missing id matched no row and 404s here.
+    return await readConversation(ctx, id);
   } catch (err) {
     return toApiErrorResponse(err);
   }
