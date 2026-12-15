@@ -48,6 +48,11 @@ it. Grant the minimum.
 | `contacts:read`      | List and read contacts                   |
 | `contacts:write`     | Create and update contacts               |
 | `conversations:read` | List and read conversations              |
+| `conversations:write` | Assign conversations, change status     |
+| `notes:read`         | Read contact notes                       |
+| `notes:write`        | Add and delete contact notes             |
+| `media:write`        | Upload attachments to send               |
+| `members:read`       | List team members (name, email, role)    |
 | `broadcasts:send`    | Launch broadcast campaigns               |
 | `webhooks:manage`    | Register and manage outbound webhooks    |
 
@@ -76,6 +81,7 @@ may be reworded.
 | 429    | `rate_limited` | Per-key rate limit exceeded                      |
 | 400    | `bad_request`  | Malformed input                                  |
 | 404    | `not_found`    | No such resource                                 |
+| 413    | `payload_too_large` | Uploaded file exceeds the size limit        |
 | 500    | `internal`     | Server error                                     |
 | 503    | `unavailable`  | The key could not be verified right now — retry  |
 
@@ -142,7 +148,7 @@ curl -X POST https://your-crm.example.com/api/v1/messages \
 `video` / `document` / `audio`). Media needs `media_url` (and optional
 `filename`); `text` doubles as the caption. `media_url` is either a
 public `https` URL or an `/api/media/…` URL from one of your own
-messages; the latter is sent to Meta as a signed link valid for 24
+messages or from [`POST /api/v1/media`](#post-apiv1media); the latter is sent to Meta as a signed link valid for 24
 hours. `template` needs a
 `template` object:
 
@@ -176,6 +182,67 @@ Response (201):
 Domain error codes beyond the table above: `whatsapp_not_configured`
 (400), `meta_error` (502 — the request reached Meta and it rejected the
 send), `template_malformed` (500).
+
+### `POST /api/v1/media`
+
+Upload an attachment to send later. Scope: `media:write`. Use this when
+Meta can't fetch the file from you, e.g. because your system only runs
+inside a company network. Uploading sends nothing to a customer.
+
+```bash
+curl -X POST https://your-crm.example.com/api/v1/media \
+  -H "Authorization: Bearer wacrm_live_xxx" \
+  -F "file=@photo.jpg;type=image/jpeg"
+```
+
+```json
+{
+  "data": {
+    "media_url": "/api/media/chat-media/account-…/…/1765800000000-photo.jpg",
+    "type": "image",
+    "content_type": "image/jpeg",
+    "filename": "photo.jpg",
+    "size": 183204
+  }
+}
+```
+
+Pass `media_url`, `type` and (for documents) `filename` on to
+`POST /api/v1/messages`. The types and limits are those of the inbox:
+
+| `type`     | Content types                                              | Max   |
+| ---------- | ---------------------------------------------------------- | ----- |
+| `image`    | `image/jpeg`, `image/png`, `image/webp`                    | 5 MB  |
+| `video`    | `video/mp4`, `video/3gpp`                                  | 16 MB |
+| `document` | PDF, Word, Excel, PowerPoint, `text/plain`                 | 16 MB |
+| `audio`    | `audio/ogg` (Opus), `audio/mpeg`, `audio/aac`, `audio/mp4`, `audio/amr` | 16 MB |
+
+The part's content type decides, not the file extension. Browsers record
+voice notes as WebM, which WhatsApp rejects; encode them as Ogg/Opus
+first (the inbox uses `opus-recorder`).
+
+> **Vercel:** request bodies above 4.5 MB are refused by the platform
+> before they reach wacrm. Use the upload link below for larger files.
+
+### `POST /api/v1/media/upload-url`
+
+Get a direct upload link for a file of any supported size. Scope:
+`media:write`. `size` is in bytes.
+
+```bash
+curl -X POST https://your-crm.example.com/api/v1/media/upload-url \
+  -H "Authorization: Bearer wacrm_live_xxx" \
+  -H "Content-Type: application/json" \
+  -d '{ "filename": "clip.mp4", "content_type": "video/mp4", "size": 9000000 }'
+```
+
+The response has the fields above (without `size`) plus `upload_url`, a
+signed Supabase Storage URL. Send the raw bytes there, **without** your
+API key, then use `media_url` as usual:
+
+```bash
+curl -X PUT "<upload_url>" -H "Content-Type: video/mp4" --data-binary @clip.mp4
+```
 
 ### `GET /api/v1/contacts`
 
@@ -232,6 +299,52 @@ Read or update one contact. Scopes: `contacts:read` / `contacts:write`.
 pass `tags` (an array of tag names) to replace the contact's tags. A
 contact in another account returns `404`.
 
+### `GET` / `POST /api/v1/contacts/{id}/notes`
+
+Read or add notes on a contact. Scopes: `notes:read` / `notes:write`.
+These are the notes shown in the inbox sidebar, visible to every member
+of the account. The list is newest first and [paginated](#pagination).
+
+`POST` takes `text` (max 5000 characters) and `author_name` (max 80).
+Both are required: a key has no user, so say who wrote the note.
+
+```json
+{ "text": "Wants a callback on Friday", "author_name": "Andi" }
+```
+
+```json
+{
+  "data": {
+    "id": "…", "contact_id": "…", "text": "Wants a callback on Friday",
+    "author_name": "Andi", "created_at": "…"
+  }
+}
+```
+
+`author_name` is `null` for notes written before this field existed.
+**Migration required:**
+`supabase/migrations/070_note_author_and_reply_signature.sql`.
+
+### `DELETE /api/v1/contacts/{id}/notes/{noteId}`
+
+Delete a note. Scope: `notes:write`. Returns
+`{ "data": { "id": "…", "deleted": true } }`, or `404` when the note
+doesn't exist on that contact.
+
+### `GET /api/v1/members`
+
+List the account's members. Scope: `members:read`. Returned whole, not
+paginated. `id` is the value for `assigned_agent_id` below.
+
+```json
+{
+  "data": [
+    { "id": "…", "name": "Jane Doe", "email": "jane@example.com", "role": "agent" }
+  ],
+  "meta": { "next_cursor": null }
+}
+```
+
 ### `GET /api/v1/conversations`
 
 List conversations, newest first. Scope: `conversations:read`.
@@ -242,6 +355,21 @@ and `?contact_id=`. Each conversation embeds its contact + tags.
 
 Read one conversation. Scope: `conversations:read`. `404` if it belongs
 to another account.
+
+### `PATCH /api/v1/conversations/{id}`
+
+Assign a conversation and/or change its status. Scope:
+`conversations:write`. Send at least one field; the response is the
+updated conversation.
+
+```json
+{ "assigned_agent_id": "<member id>", "status": "pending" }
+```
+
+- `status`: `open`, `pending` or `closed`.
+- `assigned_agent_id`: an `id` from `GET /api/v1/members`, or `null` to
+  unassign. Anyone outside the account is rejected with `400`. The
+  assignee gets the usual in-app notification.
 
 ### `GET /api/v1/conversations/{id}/messages`
 
