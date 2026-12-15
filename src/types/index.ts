@@ -166,6 +166,8 @@ export interface ContactNote {
   contact_id: string;
   user_id: string;
   note_text: string;
+  /** Free-text author of an API-created note; null for notes written in wacrm. */
+  author_name?: string | null;
   created_at: string;
 }
 
