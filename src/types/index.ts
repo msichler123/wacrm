@@ -166,6 +166,8 @@ export interface ContactNote {
   contact_id: string;
   user_id: string;
   note_text: string;
+  /** Display name of the writer. Null on notes older than migration 070. */
+  author_name?: string | null;
   created_at: string;
 }
 
