@@ -1,4 +1,5 @@
 import type { Message } from "@/types";
+import { stripSignature } from "@/lib/whatsapp/signature";
 
 export const TEMP_MESSAGE_PREFIX = "temp-";
 export const RESYNC_MATCH_WINDOW_MS = 2 * 60_000;
@@ -23,12 +24,15 @@ function isPendingTemp(message: Message): boolean {
 }
 
 function sameOutgoingContent(temp: Message, row: Message): boolean {
+  const tempText = temp.content_text ?? "";
+  const rowText = row.content_text ?? "";
   return (
     row.sender_type === "agent" &&
     temp.sender_type === row.sender_type &&
     temp.conversation_id === row.conversation_id &&
     temp.content_type === row.content_type &&
-    (temp.content_text ?? "") === (row.content_text ?? "")
+    // The server appends the sender's signature, the temp doesn't have it.
+    (tempText === rowText || tempText === stripSignature(rowText))
   );
 }
 
@@ -43,10 +47,13 @@ export function applyRealtimeInsert(prev: Message[], row: Message): Message[] {
 }
 
 export function confirmedSendUpdate(response: unknown): Partial<Message> {
-  const messageId = (response as { message_id?: unknown } | null)?.message_id;
-  return typeof messageId === "string" && messageId
-    ? { status: "sent", id: messageId }
-    : { status: "sent" };
+  const { message_id: messageId, content_text: contentText } =
+    (response as { message_id?: unknown; content_text?: unknown } | null) ?? {};
+  return {
+    status: "sent",
+    ...(typeof messageId === "string" && messageId && { id: messageId }),
+    ...(typeof contentText === "string" && { content_text: contentText }),
+  };
 }
 
 export function applyMessageUpdate(

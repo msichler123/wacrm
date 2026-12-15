@@ -12,9 +12,15 @@ import {
   SendMessageError,
 } from '@/lib/whatsapp/send-message'
 import { isUniqueViolation } from '@/lib/contacts/dedupe'
+import {
+  buildSignature,
+  isSignable,
+  TEXT_MAX_LENGTH,
+} from '@/lib/whatsapp/signature'
 import { getT } from '@/lib/i18n/translate'
 
 const t = getT('Api')
+const tSignature = getT('MessageSignature')
 
 // The dashboard's outbound-send endpoint. It owns auth, per-user rate
 // limiting, and the two ways the UI targets a thread — an existing
@@ -74,13 +80,35 @@ export async function POST(request: Request) {
       )
     }
 
+    // The sender's signature goes on before validation, so the length
+    // limits apply to what the customer actually receives.
+    let outgoingText = content_text
+    if (
+      isSignable({
+        messageType: message_type,
+        contentText: content_text,
+        filename,
+      })
+    ) {
+      const signature = await loadSignature(supabase, userId)
+      if (signature) {
+        outgoingText = `${content_text}\n\n${signature}`
+        if (message_type === 'text' && outgoingText.length > TEXT_MAX_LENGTH) {
+          return NextResponse.json(
+            { error: tSignature('tooLong', { max: String(TEXT_MAX_LENGTH) }) },
+            { status: 400 }
+          )
+        }
+      }
+    }
+
     // Validate the message shape up front — before the contact_id path
     // finds-or-creates a conversation — so an invalid payload 400s
     // without leaving an orphan empty conversation behind.
     try {
       validateSendMessageParams({
         messageType: message_type,
-        contentText: content_text,
+        contentText: outgoingText,
         mediaUrl: media_url,
         templateName: template_name,
         interactivePayload: interactive_payload,
@@ -160,7 +188,7 @@ export async function POST(request: Request) {
       const result = await sendMessageToConversation(supabase, accountId, {
         conversationId,
         messageType: message_type,
-        contentText: content_text,
+        contentText: outgoingText,
         mediaUrl: media_url,
         filename,
         templateName: template_name,
@@ -177,6 +205,9 @@ export async function POST(request: Request) {
         conversation_id: conversationId,
         message_id: result.messageId,
         whatsapp_message_id: result.whatsappMessageId,
+        // Only when it differs from what the client sent, so the inbox can
+        // show the signed text in its optimistic bubble.
+        ...(outgoingText !== content_text && { content_text: outgoingText }),
       })
     } catch (err) {
       if (err instanceof SendMessageError) {
@@ -196,6 +227,26 @@ export async function POST(request: Request) {
 }
 
 type SendSupabase = Awaited<ReturnType<typeof createClient>>
+
+/**
+ * The caller's signature, or null when they haven't switched it on. A
+ * failed lookup sends the reply unsigned rather than blocking it.
+ */
+async function loadSignature(
+  supabase: SendSupabase,
+  userId: string,
+): Promise<string | null> {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('full_name, message_signature_enabled')
+    .eq('user_id', userId)
+    .maybeSingle()
+  if (error) {
+    console.error('Error loading the sender signature:', error.message)
+    return null
+  }
+  return data?.message_signature_enabled ? buildSignature(data.full_name) : null
+}
 
 /**
  * Return the contact's conversation id in this account, creating one if

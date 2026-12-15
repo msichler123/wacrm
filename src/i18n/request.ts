@@ -1,4 +1,5 @@
 import { getRequestConfig } from 'next-intl/server';
+import { forkMessages } from './fork-messages';
 
 const SUPPORTED_LOCALES = ['en', 'pt', 'es', 'ko', 'de'] as const;
 
@@ -23,6 +24,6 @@ export default getRequestConfig(async () => {
 
   return {
     locale,
-    messages,
+    messages: { ...messages, ...forkMessages(locale) },
   };
 });

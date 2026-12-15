@@ -1,5 +1,6 @@
 import { createTranslator } from 'next-intl';
 import activeMessages from '@app-messages';
+import { forkMessages } from '@/i18n/fork-messages';
 
 /**
  * Translator for code that runs outside React — API route handlers,
@@ -17,7 +18,10 @@ type Catalogue = Record<string, unknown>;
 function loadCatalogue(): { locale: string; messages: Catalogue } {
   const env = process.env.NEXT_PUBLIC_APP_LOCALE ?? '';
   const locale = ['en', 'pt', 'es', 'ko', 'de'].includes(env) ? env : 'en';
-  return { locale, messages: activeMessages as Catalogue };
+  return {
+    locale,
+    messages: { ...(activeMessages as Catalogue), ...forkMessages(locale) },
+  };
 }
 
 let cached: { locale: string; messages: Catalogue } | null = null;
