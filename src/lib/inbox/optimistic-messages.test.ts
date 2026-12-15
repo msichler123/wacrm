@@ -86,6 +86,24 @@ describe("confirmedSendUpdate", () => {
   });
 });
 
+describe("signed replies", () => {
+  const signed = "Hallo\n\n– Andi, Bosch Service Sichler";
+
+  it("replaces the unsigned temp with the signed row", () => {
+    const prev = [msg("temp-1", { status: "sending", content_text: "Hallo" })];
+    const next = applyRealtimeInsert(prev, msg("real-1", { content_text: signed }));
+    expect(ids(next)).toEqual(["real-1"]);
+  });
+
+  it("takes the signed text from the send response", () => {
+    expect(confirmedSendUpdate({ message_id: "real-1", content_text: signed })).toEqual({
+      status: "sent",
+      id: "real-1",
+      content_text: signed,
+    });
+  });
+});
+
 describe("applyMessageUpdate", () => {
   it("swaps a temp id for the confirmed row id", () => {
     const prev = [msg("temp-1", { status: "sending" })];

@@ -17,6 +17,7 @@ let contactRow: Record<string, unknown> | null = null
 // The caller's role, as `requireRole` reads it off the profile. Sending
 // requires 'agent'; 'viewer' must be refused before anything reaches Meta.
 let callerRole: string = 'admin'
+let callerProfile: Record<string, unknown> = {}
 // A conversation created during the request becomes retrievable by id —
 // the shared send core re-loads the conversation (with its contact) from
 // just the id, so the mock must model insert-then-select-by-id.
@@ -40,7 +41,11 @@ function makeSupabaseMock() {
       switch (table) {
         case 'profiles':
           return {
-            data: { account_id: 'acct-1', account_role: callerRole },
+            data: {
+              account_id: 'acct-1',
+              account_role: callerRole,
+              ...callerProfile,
+            },
             error: null,
           }
         case 'accounts':
@@ -162,12 +167,15 @@ vi.mock('@/lib/whatsapp/encryption', () => ({
   isLegacyFormat: vi.fn(() => false),
 }))
 
-const { sendTemplateMessage } = vi.hoisted(() => ({
+const { sendTemplateMessage, sendTextMessage } = vi.hoisted(() => ({
   sendTemplateMessage: vi.fn(async () => ({ messageId: 'wamid-1' })),
+  sendTextMessage: vi.fn(async (args: { text: string }) => ({
+    messageId: `wamid-${args.text.length}`,
+  })),
 }))
 vi.mock('@/lib/whatsapp/meta-api', () => ({
   sendTemplateMessage,
-  sendTextMessage: vi.fn(),
+  sendTextMessage,
   sendMediaMessage: vi.fn(),
 }))
 
@@ -342,5 +350,70 @@ describe('POST /api/whatsapp/send — role enforcement', () => {
 
     expect(res.status).toBe(200)
     expect(sendTemplateMessage).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('POST /api/whatsapp/send — sender signature', () => {
+  const SIGNED = 'Hallo\n\n– Andi, Bosch Service Sichler'
+
+  beforeEach(() => {
+    messageInserts.length = 0
+    existingConversation = {
+      id: 'conv-existing',
+      account_id: 'acct-1',
+      contact_id: 'contact-1',
+      contact: CONTACT,
+    }
+    createdConversation = null
+    callerRole = 'agent'
+    callerProfile = { full_name: 'Andi Beispiel', message_signature_enabled: true }
+    supabaseMock = makeSupabaseMock()
+    sendTextMessage.mockClear()
+    sendTemplateMessage.mockClear()
+  })
+
+  afterEach(() => {
+    callerProfile = {}
+  })
+
+  const sendText = (text: string) =>
+    POST(
+      new Request('http://localhost/api/whatsapp/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          conversation_id: 'conv-existing',
+          message_type: 'text',
+          content_text: text,
+        }),
+      }),
+    )
+
+  it('signs what is sent, stored and returned', async () => {
+    const res = await sendText('Hallo')
+    expect(res.status).toBe(200)
+    expect((await res.json()).content_text).toBe(SIGNED)
+    expect(sendTextMessage.mock.calls[0][0].text).toBe(SIGNED)
+    expect(messageInserts[0]).toMatchObject({ content_text: SIGNED })
+  })
+
+  it('sends unsigned when the user has not switched it on', async () => {
+    callerProfile = { full_name: 'Andi Beispiel', message_signature_enabled: false }
+    const res = await sendText('Hallo')
+    expect(await res.json()).not.toHaveProperty('content_text')
+    expect(sendTextMessage.mock.calls[0][0].text).toBe('Hallo')
+  })
+
+  it('refuses a text that only fits without the signature', async () => {
+    const res = await sendText('x'.repeat(4090))
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toMatch(/exceed 4096 characters/)
+    expect(sendTextMessage).not.toHaveBeenCalled()
+  })
+
+  it('never signs templates', async () => {
+    const res = await postContactTemplate({ content_text: 'Hallo Acme' })
+    expect(res.status).toBe(200)
+    expect(messageInserts[0].content_text).toBe('Hallo Acme')
   })
 })
